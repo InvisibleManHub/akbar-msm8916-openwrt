@@ -27,30 +27,42 @@ jobs:
             ./build.sh hmuf02v5
           fi
 
-      - name: Add AmneziaWG packages
-        run: |
-          cd openwrt
-          git clone https://github.com/2Grey/awg-openwrt.git package/awg-openwrt
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+name: Build AmneziaWG for MSM8916
 
-      - name: Configure and compile AmneziaWG
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check build.sh help and existing workflows
         run: |
-          cd openwrt
-          cat << 'EOF' >> .config
+          ./build.sh help || true
+          ls -la .github/workflows/
+
+      - name: Add AmneziaWG sources into packages/
+        run: |
+          git clone https://github.com packages/awg-openwrt
+          # Добавляем пакеты в конфиг платы hmuf02v5
+          cat << 'EOF' >> diffconfigs/hmuf02v5.diffconfig
           CONFIG_PACKAGE_kmod-amneziawg=m
           CONFIG_PACKAGE_amneziawg-tools=m
           CONFIG_PACKAGE_luci-proto-amneziawg=m
           CONFIG_PACKAGE_luci-i18n-amneziawg-ru=m
           EOF
-          make defconfig
-          make target/linux/compile -j$(nproc)
-          make package/kmod-amneziawg/compile -j$(nproc) V=s
-          make package/amneziawg-tools/compile -j$(nproc) V=s
-          make package/luci-proto-amneziawg/compile -j$(nproc) V=s
+
+      - name: Run native build
+        run: |
+          # Запускаем штатную сборку для hmuf02v5 (если аргумент другой, посмотрим по выводу help)
+          ./build.sh hmuf02v5
 
       - name: Upload built APK packages
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: amneziawg-msm8916-apk
           path: |

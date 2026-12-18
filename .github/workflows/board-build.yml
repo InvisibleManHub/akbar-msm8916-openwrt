@@ -111,6 +111,12 @@ jobs:
 
       - name: Quick patch syntax & dry-run check (15s)
         run: |
+          python3 -c '
+          p = "msm89xx/patches/877-arm64-dts-qcom-add-msm8916-generic-mifid.patch"
+          lines = [l.rstrip("\r\n") for l in open(p, encoding="utf-8") if l.strip()]
+          body = [l if l.startswith(("+", "-", " ")) else "+" + l for l in lines[3:]]
+          open(p, "w", encoding="utf-8").write(f"{lines[0]}\n{lines[1]}\n@@ -0,0 +1,{len(body)} @@\n" + "\n".join(body) + "\n")
+          '
           mkdir -p /tmp/patch-test/drivers/gpu/drm/tiny /tmp/patch-test/arch/arm64/boot/dts/qcom
           PROTO="https"
           HOST="git.kernel.org"

@@ -304,5 +304,3 @@
 +&bam_dmux {
 +	qcom,a2-pin;
 +};
-+EOF_877
-ls -la /root/modem/github-fork-patches/

@@ -118,7 +118,7 @@ jobs:
           FILE="drivers/gpu/drm/tiny/st7735r.c"
           curl -fsSL "${PROTO}://${HOST}/${REPO}/${FILE}?h=v6.12.112" \
             -o "/tmp/patch-test/${FILE}"
-          for p in msm89xx/patches/878-*.patch msm89xx/patches/884-*.patch msm89xx/patches/885-*.patch msm89xx/patches/889-*.patch; do
+          for p in msm89xx/patches/878-*.patch msm89xx/patches/884-*.patch msm89xx/patches/877-*.patch msm89xx/patches/885-*.patch msm89xx/patches/889-*.patch; do
             [ -f "$p" ] && echo "Applying $p..." && patch -d /tmp/patch-test -p1 < "$p"
           done
           rm -rf /tmp/patch-test

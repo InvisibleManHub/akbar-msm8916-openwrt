@@ -18,7 +18,7 @@ diff --git a/drivers/gpu/drm/tiny/st7735r.c b/drivers/gpu/drm/tiny/st7735r.c
  };
  
  struct st7735r_priv {
-@@ -81,7 +82,36 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+@@ -81,10 +82,39 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
  	mipi_dbi_command(dbi, MIPI_DCS_EXIT_SLEEP_MODE);
  	msleep(500);
  
@@ -54,7 +54,7 @@ diff --git a/drivers/gpu/drm/tiny/st7735r.c b/drivers/gpu/drm/tiny/st7735r.c
  		mipi_dbi_command(dbi, ST7735R_FRMCTR1, 0x05, 0x3c, 0x3c);
  		mipi_dbi_command(dbi, ST7735R_FRMCTR2, 0x05, 0x3c, 0x3c);
  		mipi_dbi_command(dbi, ST7735R_FRMCTR3, 0x05, 0x3c, 0x3c, 0x05,
-@@ -128,15 +158,15 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+@@ -128,14 +158,14 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
  	mipi_dbi_command(dbi, MIPI_DCS_SET_ADDRESS_MODE, addr_mode);
  	mipi_dbi_command(dbi, MIPI_DCS_SET_PIXEL_FORMAT,
  			 MIPI_DCS_PIXEL_FMT_16BIT);
@@ -103,3 +103,4 @@ diff --git a/drivers/gpu/drm/tiny/st7735r.c b/drivers/gpu/drm/tiny/st7735r.c
  	{ },
  };
  MODULE_DEVICE_TABLE(spi, st7735r_id);
+

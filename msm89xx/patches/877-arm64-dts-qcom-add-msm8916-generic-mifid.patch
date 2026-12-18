@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/msm8916-generic-mifid.dts
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,304 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * HM-MIFIB-V18 - Generic MSM8916 board.
@@ -13,6 +13,7 @@
 +/dts-v1/;
 +
 +#include "msm8916-ufi.dtsi"
++#include "msm8916-ufi-voice.dtsi"
 +
 +#include <dt-bindings/gpio/gpio.h>
 +#include <dt-bindings/leds/common.h>
@@ -210,10 +211,10 @@
 +};
 +
 +/*
-+ * LCD: 1.44" 128x128 ST7735S on BLSP SPI5 (spi@78b9000), 16 MHz, native CS.
++ * LCD: 1.44" 128x128 GC9107 on BLSP SPI5 (spi@78b9000), 16 MHz, native CS.
 + * reset = TLMM 11, dc = TLMM 30 (both active-high).  Driven by the mainline
-+ * tinydrm st7735r driver; "sitronix,st7735s-128128" is added by patch 878
-+ * with no row offset (mainline MX|MY|RGB maps GRAM rows 0..127 to the glass).
++ * tinydrm st7735r driver; "galaxycore,gc9107-128128" is added by patch 889.
++ * Offsets are 0/0 per stock DTB (qcom,mdss_spi_gc9107_128128_cmd).
 + *
 + * Supplies: VDD 2.85 V (8916_l17), VDDIO 1.8 V (8916_l6).  The DRM panel
 + * driver does not consume regulators, so both rails are held always-on.
@@ -276,7 +277,7 @@
 +	cs-gpios = <&tlmm 18 GPIO_ACTIVE_LOW>;
 +
 +	panel@0 {
-+		compatible = "sitronix,st7735s-128128";
++		compatible = "galaxycore,gc9107-128128";
 +		reg = <0>;
 +		spi-max-frequency = <16000000>;
 +		reset-gpios = <&tlmm 11 GPIO_ACTIVE_HIGH>;
@@ -303,3 +304,5 @@
 +&bam_dmux {
 +	qcom,a2-pin;
 +};
++EOF_877
+ls -la /root/modem/github-fork-patches/

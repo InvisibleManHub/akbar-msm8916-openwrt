@@ -1,0 +1,105 @@
+From: OpenWrt msm8916 port
+Subject: [PATCH] drm/tiny: st7735r: add GalaxyCore GC9107 128x128 SPI panel support
+
+Add support for the GalaxyCore GC9107 1.44" 128x128 SPI LCD controller found
+on newer revisions of the MF68E (mifid) MiFi router. Initialization sequence
+and zero offsets (left_offset = 0, top_offset = 0) are taken from the stock
+Android DTB (qcom,mdss_spi_gc9107_128128_cmd).
+
+---
+diff --git a/drivers/gpu/drm/tiny/st7735r.c b/drivers/gpu/drm/tiny/st7735r.c
+--- a/drivers/gpu/drm/tiny/st7735r.c
++++ b/drivers/gpu/drm/tiny/st7735r.c
+@@ -49,6 +49,7 @@ struct st7735r_cfg {
+ 	unsigned int write_only:1;
+ 	unsigned int rgb:1;		/* RGB (vs. BGR) */
+ 	unsigned int vendor_init:1;
++	unsigned int gc9107_init:1;
+ };
+ 
+ struct st7735r_priv {
+@@ -81,7 +82,36 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 	mipi_dbi_command(dbi, MIPI_DCS_EXIT_SLEEP_MODE);
+ 	msleep(500);
+ 
+-	if (priv->cfg->vendor_init) {
++	if (priv->cfg->gc9107_init) {
++		mipi_dbi_command(dbi, 0xfe);
++		mipi_dbi_command(dbi, 0xef);
++		mipi_dbi_command(dbi, 0xb0, 0xc0);
++		mipi_dbi_command(dbi, 0xb2, 0x2f);
++		mipi_dbi_command(dbi, 0xb3, 0x03);
++		mipi_dbi_command(dbi, 0xb6, 0x19);
++		mipi_dbi_command(dbi, 0xb7, 0x01);
++		mipi_dbi_command(dbi, 0xac, 0xc8);
++		mipi_dbi_command(dbi, 0xab, 0x07);
++		mipi_dbi_command(dbi, 0xb4, 0x04);
++		mipi_dbi_command(dbi, 0xa8, 0x0c);
++		mipi_dbi_command(dbi, 0xb8, 0x08);
++		mipi_dbi_command(dbi, 0xe8, 0x20);
++		mipi_dbi_command(dbi, 0xe9, 0x44);
++		mipi_dbi_command(dbi, 0xea, 0x44);
++		mipi_dbi_command(dbi, 0xeb, 0xb0);
++		mipi_dbi_command(dbi, 0xc6, 0x3d);
++		mipi_dbi_command(dbi, 0xc7, 0x10);
++		mipi_dbi_command(dbi, 0xf0, 0x0f, 0x20, 0x25, 0x35, 0x26,
++				 0x3f, 0x30, 0x60, 0x26, 0x03, 0x00, 0x09,
++				 0x13, 0x1a);
++		mipi_dbi_command(dbi, 0xf1, 0x00, 0x28, 0x7f, 0x39, 0xa5,
++				 0x0f, 0x30, 0x60, 0x00, 0x05, 0x01, 0x0f,
++				 0x0f, 0x1f);
++		mipi_dbi_command(dbi, 0xf4, 0x00, 0x00, 0xff);
++		mipi_dbi_command(dbi, MIPI_DCS_EXIT_INVERT_MODE);
++	} else if (priv->cfg->vendor_init) {
+ 		mipi_dbi_command(dbi, ST7735R_FRMCTR1, 0x05, 0x3c, 0x3c);
+ 		mipi_dbi_command(dbi, ST7735R_FRMCTR2, 0x05, 0x3c, 0x3c);
+ 		mipi_dbi_command(dbi, ST7735R_FRMCTR3, 0x05, 0x3c, 0x3c, 0x05,
+@@ -128,7 +158,7 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 	mipi_dbi_command(dbi, MIPI_DCS_SET_ADDRESS_MODE, addr_mode);
+ 	mipi_dbi_command(dbi, MIPI_DCS_SET_PIXEL_FORMAT,
+ 			 MIPI_DCS_PIXEL_FMT_16BIT);
+-	if (priv->cfg->vendor_init) {
++	if (priv->cfg->vendor_init && !priv->cfg->gc9107_init) {
+ 		mipi_dbi_command(dbi, ST7735R_GAMCTRP1, 0x0d, 0x17, 0x16, 0x28,
+ 				 0x3f, 0x39, 0x30, 0x31, 0x2c, 0x28, 0x2f, 0x39,
+ 				 0x00, 0x04, 0x01, 0x10);
+@@ -136,7 +166,7 @@ static void st7735r_pipe_enable(struct drm_simple_display_pipe *pipe,
+ 				 0x3f, 0x37, 0x2e, 0x30, 0x2f, 0x2c, 0x33, 0x3f,
+ 				 0x00, 0x03, 0x04, 0x10);
+ 		mipi_dbi_command(dbi, MIPI_DCS_SET_TEAR_ON, 0x00);
+-	} else {
++	} else if (!priv->cfg->gc9107_init) {
+ 		mipi_dbi_command(dbi, ST7735R_GAMCTRP1, 0x02, 0x1c, 0x07, 0x12,
+ 				 0x37, 0x32, 0x29, 0x2d, 0x29, 0x25, 0x2b, 0x39,
+ 				 0x00, 0x01, 0x03, 0x10);
+@@ -210,6 +240,14 @@ static const struct st7735r_cfg st7735s_128128_o32_cfg = {
+ 	.vendor_init	= true,
+ };
+ 
++static const struct st7735r_cfg gc9107_128128_cfg = {
++	.mode		= { DRM_SIMPLE_MODE(128, 128, 25, 26) },
++	.left_offset	= 0,
++	.top_offset	= 0,
++	.rgb		= true,
++	.gc9107_init	= true,
++};
++
+ DEFINE_DRM_GEM_DMA_FOPS(st7735r_fops);
+ 
+ static const struct drm_driver st7735r_driver = {
+@@ -228,6 +266,7 @@ static const struct of_device_id st7735r_of_match = {
+ 	{ .compatible = "okaya,rh128128t", .data = &rh128128t_cfg },
+ 	{ .compatible = "sitronix,st7735s-128128", .data = &st7735s_128128_cfg },
+ 	{ .compatible = "sitronix,st7735s-128128-o32", .data = &st7735s_128128_o32_cfg },
++	{ .compatible = "galaxycore,gc9107-128128", .data = &gc9107_128128_cfg },
+ 	{ },
+ };
+ MODULE_DEVICE_TABLE(of, st7735r_of_match);
+@@ -237,6 +276,7 @@ static const struct spi_device_id st7735r_id = {
+ 	{ "rh128128t", (uintptr_t)&rh128128t_cfg },
+ 	{ "st7735s-128128", (uintptr_t)&st7735s_128128_cfg },
+ 	{ "st7735s-128128-o32", (uintptr_t)&st7735s_128128_o32_cfg },
++	{ "gc9107-128128", (uintptr_t)&gc9107_128128_cfg },
+ 	{ },
+ };
+ MODULE_DEVICE_TABLE(spi, st7735r_id);

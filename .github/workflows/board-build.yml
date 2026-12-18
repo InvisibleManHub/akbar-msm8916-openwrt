@@ -109,6 +109,16 @@ jobs:
       - name: Prepare OpenWrt tree
         run: ./build.sh prepare
 
+      - name: Quick patch syntax & dry-run check (15s)
+        run: |
+          mkdir -p /tmp/patch-test/drivers/gpu/drm/tiny
+          curl -fsSL "https://githubusercontent.com" \
+            -o /tmp/patch-test/drivers/gpu/drm/tiny/st7735r.c
+          for p in msm89xx/patches/878-*.patch msm89xx/patches/884-*.patch msm89xx/patches/885-*.patch msm89xx/patches/889-*.patch; do
+            [ -f "$p" ] && echo "Applying $p..." && patch -d /tmp/patch-test -p1 < "$p"
+          done
+          rm -rf /tmp/patch-test
+
       - name: Build ${{ matrix.device }}
         run: ./build.sh build "${{ matrix.device }}"
 

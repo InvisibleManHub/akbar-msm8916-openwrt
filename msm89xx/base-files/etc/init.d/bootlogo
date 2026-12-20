@@ -1,0 +1,26 @@
+#!/bin/sh /etc/rc.common
+
+START=05
+
+RAW=/etc/bootlogo.raw
+RAW_SIZE=32768
+
+start() {
+	[ -c /dev/fb0 ] || return 0
+
+	if [ ! -r "$RAW" ]; then
+		logger -t bootlogo "missing $RAW"
+		return 0
+	fi
+
+	size=$(wc -c < "$RAW" 2>/dev/null | tr -d '[:space:]')
+	if [ "$size" != "$RAW_SIZE" ]; then
+		logger -t bootlogo "expected $RAW_SIZE bytes in $RAW, found ${size:-unknown}"
+		return 0
+	fi
+
+	if ! cat "$RAW" > /dev/fb0; then
+		logger -t bootlogo "failed to write $RAW to /dev/fb0"
+		return 1
+	fi
+}

@@ -11,6 +11,11 @@ start() {
 
 	local raw size
 	raw=/etc/bootlogo.raw
+	if [ -x /usr/sbin/lcd-dashboard ] &&
+	   /usr/sbin/lcd-dashboard --logo 0 en >/dev/null 2>&1; then
+		return 0
+	fi
+
 	if [ -r "$raw" ]; then
 		size=$(wc -c < "$raw" 2>/dev/null | tr -d '[:space:]')
 		if [ "$size" = 65536 ]; then
@@ -22,12 +27,4 @@ start() {
 			logger -t lcd-logo "invalid $raw size (${size:-unknown}); using built-in logo"
 		fi
 	fi
-
-	local rot lang
-	rot=$(uci -q get lcd-dashboard.main.rotation 2>/dev/null)
-	case "$rot" in 0|90|180|270) ;; *) rot=0 ;; esac
-	lang=$(uci -q get lcd-dashboard.main.lang 2>/dev/null)
-	case "$lang" in en|ru) ;; *) lang=en ;; esac
-
-	/usr/sbin/lcd-dashboard --logo "$rot" "$lang" >/dev/null 2>&1
 }

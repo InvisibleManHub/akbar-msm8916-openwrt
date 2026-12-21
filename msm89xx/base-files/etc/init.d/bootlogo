@@ -15,6 +15,11 @@ start() {
 
 	[ -c /dev/fb0 ] || return 0
 
+	if [ -x /usr/sbin/lcd-dashboard ] &&
+	   /usr/sbin/lcd-dashboard --logo 0 en >/dev/null 2>&1; then
+		return 0
+	fi
+
 	if [ ! -r "$RAW" ]; then
 		logger -t bootlogo "missing $RAW"
 		return 0

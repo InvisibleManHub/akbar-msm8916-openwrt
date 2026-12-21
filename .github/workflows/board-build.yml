@@ -117,14 +117,17 @@ jobs:
           body = [l if l.startswith(("+", "-", " ")) else "+" + l for l in lines[3:]]
           open(p, "w", encoding="utf-8").write(f"{lines[0]}\n{lines[1]}\n@@ -0,0 +1,{len(body)} @@\n" + "\n".join(body) + "\n")
           '
-          mkdir -p /tmp/patch-test/drivers/gpu/drm/tiny /tmp/patch-test/arch/arm64/boot/dts/qcom
+          mkdir -p /tmp/patch-test/drivers/gpu/drm/tiny /tmp/patch-test/drivers/video/logo /tmp/patch-test/arch/arm64/boot/dts/qcom
           PROTO="https"
           HOST="git.kernel.org"
           REPO="pub/scm/linux/kernel/git/stable/linux.git/plain"
           FILE="drivers/gpu/drm/tiny/st7735r.c"
           curl -fsSL "${PROTO}://${HOST}/${REPO}/${FILE}?h=v6.12.112" \
             -o "/tmp/patch-test/${FILE}"
-          for p in msm89xx/patches/877-*.patch msm89xx/patches/878-*.patch msm89xx/patches/884-*.patch msm89xx/patches/885-*.patch msm89xx/patches/889-*.patch; do
+          FILE="drivers/video/logo/logo_linux_clut224.ppm"
+          curl -fsSL "${PROTO}://${HOST}/${REPO}/${FILE}?h=v6.12.112" \
+            -o "/tmp/patch-test/${FILE}"
+          for p in msm89xx/patches/877-*.patch msm89xx/patches/878-*.patch msm89xx/patches/884-*.patch msm89xx/patches/885-*.patch msm89xx/patches/889-*.patch msm89xx/patches/890-*.patch; do
             [ -f "$p" ] && echo "Applying $p..." && patch -d /tmp/patch-test -p1 < "$p"
           done
           rm -rf /tmp/patch-test

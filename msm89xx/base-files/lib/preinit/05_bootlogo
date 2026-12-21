@@ -10,6 +10,12 @@ preinit_bootlogo() {
 	[ -w "$vtcon" ] && echo 0 > "$vtcon" 2>/dev/null
 
 	[ -c /dev/fb0 ] || return 0
+
+	if [ -x /usr/sbin/lcd-dashboard ] &&
+	   /usr/sbin/lcd-dashboard --logo 0 en >/dev/null 2>&1; then
+		return 0
+	fi
+
 	[ -r "$raw" ] || return 0
 
 	size=$(wc -c < "$raw" 2>/dev/null | tr -d '[:space:]')

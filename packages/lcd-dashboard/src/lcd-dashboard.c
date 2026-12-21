@@ -21,6 +21,7 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <linux/fb.h>
 
@@ -30,8 +31,10 @@
 #define NOTIFY_FILE RUN_DIR "/notify"
 
 #define FB_PATH   "/dev/fb0"
+#define LOGO_RAW_PATH "/etc/bootlogo.raw"
 #define W         128
 #define H         128
+#define LOGO_RAW_SIZE (W * H * 4)
 
 /* ---- framebuffer -------------------------------------------------------- */
 
@@ -56,7 +59,9 @@ static int fb_open(void)
 		return -1;
 	}
 	/* This dashboard is written for the 128x128 st7735r panel. */
-	if (vinfo.xres < W || vinfo.yres < H || vinfo.bits_per_pixel != 32) {
+	if (vinfo.xres < W || vinfo.yres < H || vinfo.bits_per_pixel != 32 ||
+	    finfo.line_length < W * 4 ||
+	    finfo.smem_len < (size_t)finfo.line_length * H) {
 		close(fb_fd);
 		return -1;
 	}
@@ -548,6 +553,67 @@ static void draw_logo(int lang_ru)
 	rect(16, 98, 96, 1, 0x3fb34f);
 }
 
+static int draw_raw_logo(void)
+{
+	int fd;
+	struct stat st;
+	uint8_t *pixels;
+	size_t offset = 0;
+	int y;
+
+	fd = open(LOGO_RAW_PATH, O_RDONLY);
+	if (fd < 0) {
+		if (errno != ENOENT)
+			fprintf(stderr, "lcd-dashboard: cannot open %s: %s\n",
+				LOGO_RAW_PATH, strerror(errno));
+		return 0;
+	}
+
+	if (fstat(fd, &st) < 0) {
+		fprintf(stderr, "lcd-dashboard: cannot stat %s: %s\n",
+			LOGO_RAW_PATH, strerror(errno));
+		close(fd);
+		return 0;
+	}
+	if (st.st_size != LOGO_RAW_SIZE) {
+		fprintf(stderr, "lcd-dashboard: expected %d bytes in %s, got %lld\n",
+			LOGO_RAW_SIZE, LOGO_RAW_PATH, (long long)st.st_size);
+		close(fd);
+		return 0;
+	}
+
+	pixels = malloc(LOGO_RAW_SIZE);
+	if (!pixels) {
+		fprintf(stderr, "lcd-dashboard: cannot allocate raw logo buffer\n");
+		close(fd);
+		return 0;
+	}
+
+	while (offset < LOGO_RAW_SIZE) {
+		ssize_t n = read(fd, pixels + offset, LOGO_RAW_SIZE - offset);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0) {
+			fprintf(stderr, "lcd-dashboard: short read from %s\n",
+				LOGO_RAW_PATH);
+			free(pixels);
+			close(fd);
+			return 0;
+		}
+		offset += (size_t)n;
+	}
+	close(fd);
+
+	/* Keep the verified BGRA/XRGB8888 bytes unchanged in the fbdev mapping. */
+	for (y = 0; y < H; y++)
+		memcpy((uint8_t *)fb + (size_t)y * finfo.line_length,
+		       pixels + (size_t)y * W * 4, W * 4);
+
+	free(pixels);
+	return 1;
+}
+
 /* ---- render ------------------------------------------------------------- */
 
 static int atoi_safe(const char *s, int def)
@@ -572,21 +638,28 @@ int main(int argc, char **argv)
 	uint32_t tile_on, tile_off, pop_bg, pop_fg;
 	const char *slot[8];
 	int i, lang_ru = 0;
+	int logo_mode = argc > 1 && !strcmp(argv[1], "--logo");
 
 	/* Board gate: the renderer is harmless if fb0 is missing or not ours. */
 	if (fb_open() < 0)
-		return 0;
+		return logo_mode ? 1 : 0;
 
 	/* --logo <rotation> [lang] is the one-shot early-boot splash. */
-	if (argc > 1 && !strcmp(argv[1], "--logo")) {
+	if (logo_mode) {
 		rotation = atoi_safe(argc > 2 ? argv[2] : "0", 0);
 		switch (rotation) {
 		case 0: case 90: case 180: case 270: break;
 		default: rotation = 0;
 		}
 		lang_ru = (argc > 3 && !strcmp(argv[3], "ru"));
-		draw_logo(lang_ru);
-		ioctl(fb_fd, FBIOPAN_DISPLAY, &vinfo);
+		if (!draw_raw_logo())
+			draw_logo(lang_ru);
+		if (ioctl(fb_fd, FBIOPAN_DISPLAY, &vinfo) < 0) {
+			fprintf(stderr, "lcd-dashboard: FBIOPAN_DISPLAY failed: %s\n",
+				strerror(errno));
+			fb_close();
+			return 1;
+		}
 		fb_close();
 		return 0;
 	}

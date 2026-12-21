@@ -19,6 +19,7 @@
 
 module("luci.controller.reboot-modes", package.seeall)
 
+local _ = luci.i18n.translate
 local fs = require "nixio.fs"
 
 local MODES = {

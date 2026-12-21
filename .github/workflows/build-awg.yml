@@ -58,7 +58,13 @@ jobs:
           CONFIG_PACKAGE_luci-proto-amneziawg=m
           CONFIG_PACKAGE_luci-i18n-amneziawg-ru=m
           EOF
-
+          
+      - name: Check build.sh syntax and existing workflows
+        run: |
+          ./build.sh help || true
+          echo "=== Existing workflows ==="
+          head -n 100 .github/workflows/*.yml || true
+          
       - name: Run native build
         run: |
           ./build.sh ${{ inputs.board }}

@@ -253,6 +253,8 @@ define Device/generic-mifid
 	DEVICE_DTS := msm8916-generic-mifid
 	SUPPORTED_DEVICES := mifid,generic
 	FILESYSTEMS := squashfs
+	# Keep boot-time kernel messages off the LCD framebuffer.
+	CMDLINE := "earlycon console=tty0 console=ttyMSM0,115200 root=/dev/mmcblk0p14 rootfstype=squashfs rootwait fbcon=map:9"
 	# misc + recovery, like the other battery boards (no rescue image yet).
 	# 3-SIM battery MiFi; same 4 GB eMMC as the other boards.
 	GPT_TOT_SECTORS := 7634944

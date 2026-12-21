@@ -3,9 +3,16 @@
 START=05
 
 RAW=/etc/bootlogo.raw
-RAW_SIZE=32768
+RAW_SIZE=65536
 
 start() {
+	if [ -w /sys/class/graphics/fbcon/cursor_blink ]; then
+		echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null
+	fi
+	if [ -w /sys/class/vtconsole/vtcon1/bind ]; then
+		echo 0 > /sys/class/vtconsole/vtcon1/bind 2>/dev/null
+	fi
+
 	[ -c /dev/fb0 ] || return 0
 
 	if [ ! -r "$RAW" ]; then

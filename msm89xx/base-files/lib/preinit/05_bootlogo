@@ -1,0 +1,26 @@
+#!/bin/sh
+
+preinit_bootlogo() {
+	local raw=/etc/bootlogo.raw
+	local cursor=/sys/class/graphics/fbcon/cursor_blink
+	local vtcon=/sys/class/vtconsole/vtcon1/bind
+	local size
+
+	[ -w "$cursor" ] && echo 0 > "$cursor" 2>/dev/null
+	[ -w "$vtcon" ] && echo 0 > "$vtcon" 2>/dev/null
+
+	[ -c /dev/fb0 ] || return 0
+	[ -r "$raw" ] || return 0
+
+	size=$(wc -c < "$raw" 2>/dev/null | tr -d '[:space:]')
+	if [ "$size" != 65536 ]; then
+		echo "preinit bootlogo: expected 65536 bytes in $raw, found ${size:-unknown}" > /dev/kmsg
+		return 0
+	fi
+
+	if ! cat "$raw" > /dev/fb0 2>/dev/null; then
+		echo "preinit bootlogo: failed to write $raw to /dev/fb0" > /dev/kmsg
+	fi
+}
+
+boot_hook_add preinit_main preinit_bootlogo

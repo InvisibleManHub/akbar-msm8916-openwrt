@@ -2,6 +2,20 @@ name: Build AmneziaWG for MSM8916
 
 on:
   workflow_dispatch:
+    inputs:
+      board:
+        description: 'Выберите плату (профиль из diffconfigs)'
+        required: true
+        default: 'mifid'
+        type: choice
+        options:
+          - mifid
+          - hmuf02v5
+      git_ref:
+        description: 'Ветка или тег релиза (оставьте пустым для текущей ветки)'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   build:
@@ -9,16 +23,24 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.git_ref || github.ref }}
 
-      - name: Check build.sh help and existing workflows
+      - name: Verify board diffconfig
         run: |
-          ./build.sh help || true
-          ls -la .github/workflows/
+          CONFIG_FILE="diffconfigs/${{ inputs.board }}.diffconfig"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            echo "Ошибка: файл $CONFIG_FILE не найден! Доступные файлы:"
+            ls -la diffconfigs/
+            exit 1
+          fi
+          echo "Выбран профиль: ${{ inputs.board }}"
 
       - name: Add AmneziaWG sources into packages
         run: |
-          git clone https://github.com/2Grey/awg-openwrt.git packages/awg-openwrt
-          cat << 'EOF' >> diffconfigs/hmuf02v5.diffconfig
+          git clone https://github.com packages/awg-openwrt
+          
+          cat << 'EOF' >> "diffconfigs/${{ inputs.board }}.diffconfig"
           CONFIG_PACKAGE_kmod-amneziawg=m
           CONFIG_PACKAGE_amneziawg-tools=m
           CONFIG_PACKAGE_luci-proto-amneziawg=m
@@ -27,13 +49,13 @@ jobs:
 
       - name: Run native build
         run: |
-          ./build.sh hmuf02v5
+          ./build.sh ${{ inputs.board }}
 
       - name: Upload built APK packages
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: amneziawg-msm8916-apk
+          name: amneziawg-${{ inputs.board }}-apk
           path: |
             openwrt/bin/targets/msm89xx/msm8916/packages/*amneziawg*.apk
             openwrt/bin/packages/aarch64_generic/**/*amneziawg*.apk

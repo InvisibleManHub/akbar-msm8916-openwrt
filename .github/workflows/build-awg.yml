@@ -31,9 +31,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ inputs.git_ref || github.ref }}
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /etc/mysql /etc/php /usr/local/lib/android
+          sudo apt-get clean
 
       - name: Verify board diffconfig
         run: |
@@ -58,16 +63,10 @@ jobs:
           CONFIG_PACKAGE_luci-proto-amneziawg=m
           CONFIG_PACKAGE_luci-i18n-amneziawg-ru=m
           EOF
-          
-      - name: Check build.sh syntax and existing workflows
+
+      - name: Run build
         run: |
-          ./build.sh help || true
-          echo "=== Existing workflows ==="
-          head -n 100 .github/workflows/*.yml || true
-          
-      - name: Run native build
-        run: |
-          ./build.sh ${{ inputs.board }}
+          ./build.sh build ${{ inputs.board }}
 
       - name: Upload built APK packages
         uses: actions/upload-artifact@v4

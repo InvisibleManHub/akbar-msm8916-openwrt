@@ -47,7 +47,10 @@ jobs:
 
       - name: Add AmneziaWG sources into packages
         run: |
-          git clone https://github.com packages/awg-openwrt
+          GH_HOST="github.com"
+          REPO_OWNER="2Grey"
+          REPO_NAME="awg-openwrt"
+          git clone "https://${GH_HOST}/${REPO_OWNER}/${REPO_NAME}.git" packages/awg-openwrt
           
           cat << 'EOF' >> "diffconfigs/${{ inputs.board }}"
           CONFIG_PACKAGE_kmod-amneziawg=m

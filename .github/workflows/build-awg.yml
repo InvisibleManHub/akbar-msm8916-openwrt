@@ -11,6 +11,15 @@ on:
         options:
           - mifid
           - hmuf02v5
+          - mifib-v12
+          - mf800b
+          - jz0145
+          - jz02
+          - uf02
+          - uf896
+          - ufi001b
+          - ufi003
+          - uz801
       git_ref:
         description: 'Ветка или тег релиза (оставьте пустым для текущей ветки)'
         required: false
@@ -28,7 +37,7 @@ jobs:
 
       - name: Verify board diffconfig
         run: |
-          CONFIG_FILE="diffconfigs/${{ inputs.board }}.diffconfig"
+          CONFIG_FILE="diffconfigs/${{ inputs.board }}"
           if [ ! -f "$CONFIG_FILE" ]; then
             echo "Ошибка: файл $CONFIG_FILE не найден! Доступные файлы:"
             ls -la diffconfigs/
@@ -40,7 +49,7 @@ jobs:
         run: |
           git clone https://github.com packages/awg-openwrt
           
-          cat << 'EOF' >> "diffconfigs/${{ inputs.board }}.diffconfig"
+          cat << 'EOF' >> "diffconfigs/${{ inputs.board }}"
           CONFIG_PACKAGE_kmod-amneziawg=m
           CONFIG_PACKAGE_amneziawg-tools=m
           CONFIG_PACKAGE_luci-proto-amneziawg=m

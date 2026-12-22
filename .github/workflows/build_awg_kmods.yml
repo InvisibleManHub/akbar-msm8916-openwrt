@@ -1,0 +1,88 @@
+name: Build AmneziaWG & Bypass Kmods for MSM8916
+
+on:
+  workflow_dispatch:
+    inputs:
+      board:
+        description: 'Выберите плату (профиль из diffconfigs)'
+        required: true
+        default: 'mifid'
+        type: choice
+        options:
+          - mifid
+          - hmuf02v5
+          - mifib-v12
+          - mf800b
+          - jz0145
+          - jz02
+          - uf02
+          - uf896
+          - ufi001b
+          - ufi003
+          - uz801
+      git_ref:
+        description: 'Ветка или тег релиза (оставьте пустым для текущей ветки)'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.git_ref || github.ref }}
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /etc/mysql /etc/php /usr/local/lib/android
+          sudo apt-get clean
+
+      - name: Verify board diffconfig
+        run: |
+          CONFIG_FILE="diffconfigs/${{ inputs.board }}"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            echo "Ошибка: файл $CONFIG_FILE не найден!"
+            ls -la diffconfigs/
+            exit 1
+          fi
+          echo "Выбран профиль: ${{ inputs.board }}"
+
+      - name: Add AmneziaWG and Bypass kmods into config
+        run: |
+          GH_HOST="github.com"
+          REPO_OWNER="2Grey"
+          REPO_NAME="awg-openwrt"
+          git clone "https://${GH_HOST}/${REPO_OWNER}/${REPO_NAME}.git" packages/awg-openwrt
+          
+          cat << 'EOF' >> "diffconfigs/${{ inputs.board }}"
+          CONFIG_PACKAGE_kmod-amneziawg=m
+          CONFIG_PACKAGE_amneziawg-tools=m
+          CONFIG_PACKAGE_luci-proto-amneziawg=m
+          CONFIG_PACKAGE_luci-i18n-amneziawg-ru=m
+          CONFIG_PACKAGE_kmod-nft-queue=m
+          CONFIG_PACKAGE_kmod-nfnetlink-queue=m
+          CONFIG_PACKAGE_kmod-nft-tproxy=m
+          CONFIG_PACKAGE_kmod-nf-tproxy=m
+          CONFIG_PACKAGE_kmod-inet-diag=m
+          EOF
+
+      - name: Run build
+        run: |
+          ./build.sh build ${{ inputs.board }}
+
+      - name: Upload built APK packages
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kmods-${{ inputs.board }}-apk
+          path: |
+            openwrt/bin/targets/msm89xx/msm8916/packages/*amneziawg*.apk
+            openwrt/bin/targets/msm89xx/msm8916/packages/kmod-nft-queue-*.apk
+            openwrt/bin/targets/msm89xx/msm8916/packages/kmod-nfnetlink-queue-*.apk
+            openwrt/bin/targets/msm89xx/msm8916/packages/kmod-nft-tproxy-*.apk
+            openwrt/bin/targets/msm89xx/msm8916/packages/kmod-nf-tproxy-*.apk
+            openwrt/bin/targets/msm89xx/msm8916/packages/kmod-inet-diag-*.apk
+            openwrt/bin/packages/aarch64_generic/**/*amneziawg*.apk

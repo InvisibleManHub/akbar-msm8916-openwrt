@@ -1,0 +1,362 @@
+name: Build Custom Release & VPS Feed
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (e.g. v25.12.6-r11, leave empty to use current version)"
+        required: false
+        default: ""
+      boards:
+        description: "Space-separated board ids to build (e.g. mifid)"
+        required: false
+        default: "mifid"
+      pages_base:
+        description: "Base URL of your VPS/OTA server (e.g. https://yourdomain.com)"
+        required: false
+        default: "https://github.io"
+      dry_run:
+        description: "Downgrade the base-files release-floor check to a warning instead of failing."
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: custom-release-build
+  cancel-in-progress: false
+
+env:
+  CACHE_PATHS: |
+    openwrt/dl
+    openwrt/staging_dir/toolchain-aarch64_generic_gcc-14.3.0_musl
+    openwrt/staging_dir/host
+
+jobs:
+  setup:
+    name: Resolve Release & Board Matrix
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+      version: ${{ steps.vars.outputs.version }}
+      base: ${{ steps.vars.outputs.base }}
+      boards: ${{ steps.vars.outputs.boards }}
+      first: ${{ steps.vars.outputs.first }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+
+      - name: Determine Release Tag, Version & Boards
+        id: vars
+        env:
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          INPUT_BOARDS: ${{ github.event.inputs.boards }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="v$(cat version 2>/dev/null || echo 25.12.6)"
+          fi
+          VERSION=$(cat version 2>/dev/null || echo "25.12.6")
+          BASE="${VERSION%-r*}"
+
+          list=""
+          count=0
+          first=""
+          if [ -n "${INPUT_BOARDS// /}" ]; then
+            for b in $INPUT_BOARDS; do
+              if [ ! -f "diffconfigs/$b" ]; then
+                echo "::error::Unknown board '$b'. Available: $(ls diffconfigs | tr '\n' ' ')"
+                exit 1
+              fi
+              list="${list:+$list,}\"$b\""
+              [ -n "$first" ] || first="$b"
+              count=$((count + 1))
+            done
+          else
+            for f in diffconfigs/*; do
+              b="${f##*/}"
+              list="${list:+$list,}\"$b\""
+              [ -n "$first" ] || first="$b"
+              count=$((count + 1))
+            done
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "base=${BASE}"
+            echo "boards=[${list}]"
+            echo "first=${first}"
+            echo "count=${count}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Tag: ${TAG} | Version: ${VERSION} | Feed base: ${BASE}"
+          echo "Boards (${count}): ${list}"
+
+      - name: Check the base-files Release Floor
+        env:
+          PAGES: ${{ github.event.inputs.pages_base }}
+          BASE: ${{ steps.vars.outputs.base }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          fail() {
+            if [ "${DRY_RUN:-}" = "true" ]; then
+              echo "::warning::$*"
+            else
+              echo "::error::$*"
+              exit 1
+            fi
+          }
+
+          floor="$(sed -n 's/^+BASE_FILES_RELEASE_FLOOR:=\([0-9][0-9]*\)$/\1/p' \
+                    openwrt-patches/*base-files*.patch 2>/dev/null | tail -1 || true)"
+          if [ -z "$floor" ]; then
+            fail "No BASE_FILES_RELEASE_FLOOR in openwrt-patches/*base-files*.patch."
+            exit 0
+          fi
+
+          url="$PAGES/releases/$BASE/published-versions.json"
+          if ! body="$(curl -fsS --max-time 15 "$url" 2>/dev/null)"; then
+            echo "::warning::Cannot read $url (new VPS/feed). Skipping floor check."
+            exit 0
+          fi
+
+          published="$(printf '%s' "$body" | jq -r '.packages["base-files"] // empty')"
+          published_num="${published%%~*}"
+          if [ -n "$published_num" ] && [ "$floor" -le "$published_num" ]; then
+            fail "base-files floor is ${floor} but ${published} is already published on ${BASE}."
+          fi
+
+  build:
+    name: Build ${{ matrix.board }}
+    needs: setup
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.setup.outputs.boards) }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Free Disk Space on Runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /etc/mysql /etc/php /usr/local/lib/android
+          sudo apt-get clean
+
+      - name: Inject AmneziaWG & Extra Bypass Kmods
+        run: |
+          set -euo pipefail
+          if [ ! -d "packages/awg-openwrt" ]; then
+            git clone "https://github.com/2Grey/awg-openwrt.git" packages/awg-openwrt
+          fi
+
+          cat << 'EOF' >> "diffconfigs/${{ matrix.board }}"
+          CONFIG_PACKAGE_kmod-amneziawg=m
+          CONFIG_PACKAGE_amneziawg-tools=m
+          CONFIG_PACKAGE_luci-proto-amneziawg=m
+          CONFIG_PACKAGE_luci-i18n-amneziawg-ru=m
+          CONFIG_PACKAGE_kmod-nft-queue=m
+          CONFIG_PACKAGE_kmod-nfnetlink-queue=m
+          CONFIG_PACKAGE_kmod-nft-tproxy=m
+          CONFIG_PACKAGE_kmod-nf-tproxy=m
+          CONFIG_PACKAGE_kmod-inet-diag=m
+          EOF
+
+      - name: Restore OpenWrt Cache
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: openwrt-cache-${{ needs.setup.outputs.version }}-${{ hashFiles('openwrt/feeds.conf.default', 'diffconfigs/hmuf02v5') }}
+          restore-keys: |
+            openwrt-cache-${{ needs.setup.outputs.version }}-${{ hashFiles('openwrt/feeds.conf.default', 'diffconfigs/hmuf02v5') }}-
+            openwrt-cache-${{ needs.setup.outputs.version }}-
+            openwrt-cache-
+
+      - name: Prepare OpenWrt Tree & Inject Signing Key
+        env:
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          ./build.sh prepare
+          if [ -z "${APK_SIGNING_KEY}" ]; then
+            echo "::error::APK_SIGNING_KEY secret is not set."
+            exit 1
+          fi
+          printf '%s\n' "$APK_SIGNING_KEY" > openwrt/private-key.pem
+          echo "Injected persistent private signing key."
+
+      - name: Build ${{ matrix.board }}
+        run: ./build.sh build "${{ matrix.board }}"
+
+      - name: Save OpenWrt Cache
+        if: matrix.board == needs.setup.outputs.first && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Stage Board Images
+        run: |
+          set -euo pipefail
+          SRC=openwrt/bin/targets/msm89xx/msm8916
+          DEST=/tmp/board-images
+          mkdir -p "$DEST"
+          for f in "$SRC"/*; do
+            [ -e "$f" ] || continue
+            [ "$(basename "$f")" = "packages" ] && continue
+            cp -a "$f" "$DEST/"
+          done
+          ls -la "$DEST"
+
+      - name: Upload Board Images
+        uses: actions/upload-artifact@v6
+        with:
+          name: board-${{ matrix.board }}
+          path: /tmp/board-images
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Stage Package Feed
+        if: matrix.board == needs.setup.outputs.first
+        run: |
+          set -euo pipefail
+          D=/tmp/feedstage
+          mkdir -p "$D/bin/packages" "$D/bin/targets/msm89xx/msm8916"
+          cp -a openwrt/bin/packages/aarch64_generic "$D/bin/packages/"
+          cp -a openwrt/bin/targets/msm89xx/msm8916/packages "$D/bin/targets/msm89xx/msm8916/"
+          cp -a openwrt/public-key.pem "$D/" 2>/dev/null || true
+          find "$D" -maxdepth 3 -mindepth 1 -type d | sort
+
+      - name: Upload Package Feed
+        if: matrix.board == needs.setup.outputs.first
+        uses: actions/upload-artifact@v6
+        with:
+          name: feeds
+          path: /tmp/feedstage
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Assemble Release & Feeds
+    needs: [setup, build]
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Free Disk Space on Runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /etc/mysql /etc/php /usr/local/lib/android
+          sudo apt-get clean
+
+      - name: Download Board Images
+        uses: actions/download-artifact@v7
+        with:
+          pattern: board-*
+          merge-multiple: true
+          path: openwrt/bin/targets/msm89xx/msm8916
+
+      - name: Download Package Feed
+        uses: actions/download-artifact@v7
+        with:
+          name: feeds
+          path: openwrt
+
+      - name: Attach the frozen recovery images from upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RECOVERY_SOURCE_TAG: v25.12.6-r4
+        run: |
+          set -euo pipefail
+          BIN=openwrt/bin/targets/msm89xx/msm8916
+          for b in mifib-v12 hmuf02v5 jz0145 mifid; do
+            gh release download "$RECOVERY_SOURCE_TAG" -R akbar-npj/msm8916-openwrt \
+              -p "recovery-$b.img" -O "$BIN/recovery-$b.img" --clobber || true
+          done
+          ls -la "$BIN"/recovery-*.img 2>/dev/null || true
+
+      - name: Package Offline Kmod & Full Feed Bundles
+        env:
+          VERSION: ${{ needs.setup.outputs.version }}
+        run: |
+          set -euo pipefail
+          tar -czvf "openwrt/bin/targets/msm89xx/msm8916/kmods-msm8916-${VERSION}.tar.gz" \
+            -C openwrt/bin/targets/msm89xx/msm8916 packages/
+
+          tar -czvf "openwrt/bin/targets/msm89xx/msm8916/vps-ota-feed-${VERSION}.tar.gz" \
+            -C openwrt/bin targets/msm89xx/msm8916/packages packages/aarch64_generic
+
+          cd openwrt/bin/targets/msm89xx/msm8916
+          shopt -s nullglob
+          FILES=(
+            *-msm89xx-msm8916-*-squashfs-boot.img
+            *-msm89xx-msm8916-*-squashfs-system.img
+            *-msm89xx-msm8916-*-squashfs-sysupgrade.bin
+            *-msm89xx-msm8916-*-squashfs-gpt_both0.bin
+            *-msm89xx-msm8916-*-squashfs-gpt-7405568.bin
+            *-msm89xx-msm8916-*-squashfs-gpt-7400000.bin
+            *-msm89xx-msm8916-*-flash.sh
+            *-msm89xx-msm8916-*-firmware.zip
+            recovery-*.img
+            "kmods-msm8916-${VERSION}.tar.gz"
+            "vps-ota-feed-${VERSION}.tar.gz"
+          )
+          sha256sum "${FILES[@]}" > sha256sums
+          cat sha256sums
+
+      - name: Generate firmware.json Manifest
+        env:
+          VERSION: ${{ needs.setup.outputs.version }}
+          TAG: ${{ needs.setup.outputs.tag }}
+          PAGES_BASE: ${{ github.event.inputs.pages_base }}
+          MIN_VERSION: "25.12.6-r1"
+        run: |
+          set -euo pipefail
+          BIN=openwrt/bin/targets/msm89xx/msm8916
+          python3 scripts/gen-firmware-manifest.py \
+            --mk msm89xx/image/msm8916.mk \
+            --bin-dir "$BIN" \
+            --version "$VERSION" \
+            --pages-base "$PAGES_BASE" \
+            --release-base "${PAGES_BASE}/releases/${VERSION}/targets/msm89xx/msm8916" \
+            --out "$BIN/firmware.json" \
+            --min-version "$MIN_VERSION" \
+            --notes "OpenWrt ${VERSION} for MSM8916"
+          cat "$BIN/firmware.json"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.setup.outputs.tag }}
+          name: "OpenWrt ${{ needs.setup.outputs.version }}"
+          body_path: RELEASE_NOTES.md
+          draft: false
+          prerelease: true
+          files: |
+            openwrt/bin/targets/msm89xx/msm8916/*-msm89xx-msm8916-*-squashfs-boot.img
+            openwrt/bin/targets/msm89xx/msm8916/*-msm89xx-msm8916-*-squashfs-system.img
+            openwrt/bin/targets/msm89xx/msm8916/*-msm89xx-msm8916-*-squashfs-sysupgrade.bin
+            openwrt/bin/targets/msm89xx/msm8916/*-msm89xx-msm8916-*-squashfs-gpt_both0.bin
+            openwrt/bin/targets/msm89xx/msm8916/*-msm89xx-msm8916-*-squashfs-gpt-7405568.bin
+            openwrt/bin/targets/msm89xx/msm8916/*-msm89xx-msm8916-*-squashfs-gpt-7400000.bin
+            openwrt/bin/targets/msm89xx/msm8916/*-msm89xx-msm8916-*-flash.sh
+            openwrt/bin/targets/msm89xx/msm8916/*-msm89xx-msm8916-*-firmware.zip
+            openwrt/bin/targets/msm89xx/msm8916/kmods-msm8916-${{ needs.setup.outputs.version }}.tar.gz
+            openwrt/bin/targets/msm89xx/msm8916/vps-ota-feed-${{ needs.setup.outputs.version }}.tar.gz
+            openwrt/bin/targets/msm89xx/msm8916/firmware.json
+            openwrt/bin/targets/msm89xx/msm8916/recovery-*.img
+            openwrt/bin/targets/msm89xx/msm8916/sha256sums
+            openwrt/public-key.pem
